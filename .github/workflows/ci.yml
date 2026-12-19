@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install Prime Intellect verifiers v1 and environment
+        run: |
+          uv venv
+          uv pip install "git+https://github.com/PrimeIntellect-ai/verifiers.git" pytest pytest-asyncio ruff
+          uv pip install --no-deps -e .
+      - name: Lint with ruff
+        run: uv run ruff check .
+      - name: Run physics and reward-separation tests
+        run: uv run pytest -v
+      - name: Run 4-policy ablation
+        run: uv run python scripts/run_policy_ablation.py
+      - name: Validate taskset with vf-validate
+        run: uv run vf-validate thermal_conservation_env -n 2 --only-setup --runtime.type subprocess
