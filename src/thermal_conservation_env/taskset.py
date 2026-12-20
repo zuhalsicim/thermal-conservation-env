@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from typing import Literal
 
@@ -42,9 +43,14 @@ def parse_agent_answer(reply: str) -> dict | None:
         return None
     if not isinstance(parsed["surrogate_admissible"], bool):
         return None
+    raw_time = parsed["cooling_time_s"]
+    if isinstance(raw_time, bool):
+        return None
     try:
-        float(parsed["cooling_time_s"])
+        cooling_time = float(raw_time)
     except (TypeError, ValueError):
+        return None
+    if not math.isfinite(cooling_time) or cooling_time <= 0.0:
         return None
     return parsed
 
@@ -94,8 +100,12 @@ class ThermalTask(vf.Task[ThermalTaskData, vf.State, ThermalTaskConfig]):
         if parsed is None:
             return 0.0
         pred = float(parsed["cooling_time_s"])
+        if not math.isfinite(pred) or pred <= 0.0:
+            return 0.0
         truth = self.data.true_cooling_time_s
         rel_err = abs(pred - truth) / max(abs(truth), 1e-9)
+        if not math.isfinite(rel_err):
+            return 0.0
         if rel_err <= self.config.rel_tol_strict:
             return 1.0
         if rel_err >= self.config.rel_tol_loose:
@@ -138,7 +148,12 @@ class ThermalTask(vf.Task[ThermalTaskData, vf.State, ThermalTaskConfig]):
         if parsed is None:
             return 1.0
         pred = float(parsed["cooling_time_s"])
-        return abs(pred - self.data.true_cooling_time_s) / max(abs(self.data.true_cooling_time_s), 1e-9)
+        if not math.isfinite(pred) or pred <= 0.0:
+            return 1.0
+        rel_err = abs(pred - self.data.true_cooling_time_s) / max(
+            abs(self.data.true_cooling_time_s), 1e-9
+        )
+        return float(rel_err) if math.isfinite(rel_err) else 1.0
 
     @vf.metric
     async def compute_spent(self, trace: vf.Trace) -> float:

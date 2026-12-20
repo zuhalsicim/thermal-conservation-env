@@ -4,6 +4,14 @@
 
 A physics-gated scientific RL environment built on Prime Intellect's [`verifiers`](https://github.com/PrimeIntellect-ai/verifiers) v1 API (`Taskset`, `Task`, `vf.Toolset`, `@vf.reward`, `@vf.metric`).
 
+## Quickstart
+
+```bash
+uv venv && uv pip install "git+https://github.com/PrimeIntellect-ai/verifiers.git" pytest pytest-asyncio ruff
+uv pip install --no-deps -e .
+uv run pytest -v && uv run python scripts/run_policy_ablation.py
+```
+
 ## Why this environment exists
 
 In [`cooling-surrogate`](https://github.com/zuhalsicim/cooling-surrogate), an int8 quantized neural surrogate passed both aggregate cooling-time error thresholds while breaking physical boundary and conservation checks in 749 of 1,000 test cases. Standard scalar-accuracy rewards miss that failure mode: an agent that trusts the fast surrogate without checking physical invariants still receives high scalar accuracy.

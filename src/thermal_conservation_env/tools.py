@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -156,7 +157,11 @@ class ThermalPhysicsToolset(vf.Toolset[vf.ToolsetConfig]):
                 "bounds_ok": report.bounds_ok,
                 "monotone_ok": report.monotone_ok,
                 "energy_ok": report.energy_ok,
-                "energy_residual_rel": round(report.energy_residual_rel, 6),
+                "energy_residual_rel": (
+                    round(report.energy_residual_rel, 6)
+                    if math.isfinite(report.energy_residual_rel)
+                    else None
+                ),
                 "reasons": report.reasons,
             }
         )

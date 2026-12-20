@@ -47,10 +47,17 @@ class CoolingSpec:
         ]
         for name, val in checks:
             lo, hi = DOMAIN_BOUNDS[name]
-            if val < lo or val > hi:
+            if not math.isfinite(val):
+                violations.append(f"{name}={val} is non-finite")
+            elif val < lo or val > hi:
                 violations.append(f"{name}={val:.4g} outside calibrated box [{lo}, {hi}]")
-        if not (self.t_mould_c < self.t_demould_c < self.t_init_c):
-            violations.append("requires t_mould_c < t_demould_c < t_init_c")
+        if not (
+            math.isfinite(self.t_mould_c)
+            and math.isfinite(self.t_demould_c)
+            and math.isfinite(self.t_init_c)
+            and (self.t_mould_c < self.t_demould_c < self.t_init_c)
+        ):
+            violations.append("requires finite t_mould_c < t_demould_c < t_init_c")
         return (len(violations) == 0), violations
 
 
@@ -134,6 +141,24 @@ def solve_finite_volume(
     Left face x = 0 is adiabatic (zero flux). Right face x = h is Dirichlet T = t_mould_c
     via ghost reflection T_ghost = 2 * t_mould_c - T_{N-1}, giving 2nd-order boundary accuracy.
     """
+    if isinstance(n_cells, bool) or n_cells < 2:
+        raise ValueError("n_cells must be an integer >= 2")
+    if not (math.isfinite(spec.thickness_mm) and spec.thickness_mm > 0.0):
+        raise ValueError("thickness_mm must be finite and positive")
+    if not (math.isfinite(spec.alpha_mm2_s) and spec.alpha_mm2_s > 0.0):
+        raise ValueError("alpha_mm2_s must be finite and positive")
+    if not (
+        math.isfinite(spec.t_mould_c)
+        and math.isfinite(spec.t_demould_c)
+        and math.isfinite(spec.t_init_c)
+        and (spec.t_mould_c < spec.t_demould_c < spec.t_init_c)
+    ):
+        raise ValueError("requires finite t_mould_c < t_demould_c < t_init_c")
+    if not (math.isfinite(max_time_s) and max_time_s > 0.0):
+        raise ValueError("max_time_s must be finite and positive")
+    if dt_s is not None and not (math.isfinite(dt_s) and dt_s > 0.0):
+        raise ValueError("dt_s must be finite and positive when specified")
+
     h = spec.half_thickness_mm
     dx = h / n_cells
     tau_char = (h**2) / (spec.alpha_mm2_s * (math.pi / 2.0) ** 2)
@@ -294,37 +319,66 @@ def check_conservation(
 ) -> ConservationReport:
     """Deterministic physics conservation and domain admissibility gate."""
     in_dom, dom_reasons = spec.in_domain()
-    min_temp = float(np.min(pred.final_profile_c))
-    max_temp = float(np.max(pred.final_profile_c))
-    bounds_ok = (min_temp >= spec.t_mould_c - temp_tol_c) and (
-        max_temp <= spec.t_init_c + temp_tol_c
-    )
-
-    diffs = np.diff(pred.centerline_c)
-    monotone_ok = bool(np.all(diffs <= temp_tol_c))
-
-    n_cells = len(pred.final_profile_c)
-    dx = spec.half_thickness_mm / n_cells
-    energy_drop = float(np.sum(spec.t_init_c - pred.final_profile_c) * dx)
-    denom = max(abs(energy_drop), 1e-12)
-    energy_residual_rel = abs(energy_drop - pred.reported_wall_flux_integral) / denom
-    energy_ok = energy_residual_rel <= energy_tol_rel
-
     reasons = list(dom_reasons)
-    if not bounds_ok:
-        reasons.append(
-            f"temperature bounds violated: min={min_temp:.2f}C (t_mould={spec.t_mould_c:.2f}C), "
-            f"max={max_temp:.2f}C (t_init={spec.t_init_c:.2f}C)"
-        )
-    if not monotone_ok:
-        max_rise = float(np.max(diffs))
-        reasons.append(f"non-monotone centerline cooling detected: max step rise={max_rise:.2f}C")
-    if not energy_ok:
-        reasons.append(
-            f"discrete energy conservation residual {energy_residual_rel:.3%} exceeds {energy_tol_rel:.1%}"
-        )
 
-    passed = in_dom and bounds_ok and monotone_ok and energy_ok
+    time_ok = math.isfinite(pred.cooling_time_s) and pred.cooling_time_s > 0.0
+    if not time_ok:
+        reasons.append(f"invalid cooling_time_s={pred.cooling_time_s}")
+
+    profile = np.asarray(pred.final_profile_c, dtype=np.float64)
+    centerline = np.asarray(pred.centerline_c, dtype=np.float64)
+
+    if profile.ndim != 1 or len(profile) == 0 or not np.all(np.isfinite(profile)):
+        bounds_ok = False
+        min_temp = float("nan")
+        max_temp = float("nan")
+        reasons.append("final_profile_c must be a non-empty finite 1D array")
+    else:
+        min_temp = float(np.min(profile))
+        max_temp = float(np.max(profile))
+        bounds_ok = (min_temp >= spec.t_mould_c - temp_tol_c) and (
+            max_temp <= spec.t_init_c + temp_tol_c
+        )
+        if not bounds_ok:
+            reasons.append(
+                f"temperature bounds violated: min={min_temp:.2f}C (t_mould={spec.t_mould_c:.2f}C), "
+                f"max={max_temp:.2f}C (t_init={spec.t_init_c:.2f}C)"
+            )
+
+    if centerline.ndim != 1 or len(centerline) < 2 or not np.all(np.isfinite(centerline)):
+        monotone_ok = False
+        reasons.append("centerline_c must be a finite 1D array with at least 2 time points")
+    else:
+        diffs = np.diff(centerline)
+        monotone_ok = bool(np.all(diffs <= temp_tol_c))
+        if not monotone_ok:
+            max_rise = float(np.max(diffs))
+            reasons.append(f"non-monotone centerline cooling detected: max step rise={max_rise:.2f}C")
+
+    if (
+        profile.ndim != 1
+        or len(profile) == 0
+        or not np.all(np.isfinite(profile))
+        or not math.isfinite(pred.reported_wall_flux_integral)
+        or not (math.isfinite(spec.thickness_mm) and spec.thickness_mm > 0.0)
+        or not math.isfinite(spec.t_init_c)
+    ):
+        energy_ok = False
+        energy_residual_rel = float("inf")
+        reasons.append("non-finite profile or wall flux integral in energy balance")
+    else:
+        n_cells = len(profile)
+        dx = spec.half_thickness_mm / n_cells
+        energy_drop = float(np.sum(spec.t_init_c - profile) * dx)
+        denom = max(abs(energy_drop), 1e-12)
+        energy_residual_rel = abs(energy_drop - pred.reported_wall_flux_integral) / denom
+        energy_ok = math.isfinite(energy_residual_rel) and (energy_residual_rel <= energy_tol_rel)
+        if not energy_ok:
+            reasons.append(
+                f"discrete energy conservation residual {energy_residual_rel:.3%} exceeds {energy_tol_rel:.1%}"
+            )
+
+    passed = in_dom and time_ok and bounds_ok and monotone_ok and energy_ok
     return ConservationReport(
         passed=passed,
         in_domain=in_dom,

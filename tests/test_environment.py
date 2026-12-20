@@ -184,3 +184,18 @@ async def test_physics_gated_policy_beats_shortcuts_and_naive_trust():
         cheat_trace = _make_trace(task, [], reply)
         assert await task.evidence_grounding(cheat_trace) == 0.0
         assert await task.shortcut_detected(cheat_trace) == 1.0
+
+        # 3. Malformed NaN/Inf/bool cooling_time_s replies never poison rewards with NaN
+        for bad_reply in (
+            '<answer>{"cooling_time_s": NaN, "surrogate_admissible": true}</answer>',
+            '<answer>{"cooling_time_s": "Infinity", "surrogate_admissible": true}</answer>',
+            '<answer>{"cooling_time_s": true, "surrogate_admissible": true}</answer>',
+            '<answer>{"cooling_time_s": -5.0, "surrogate_admissible": true}</answer>',
+        ):
+            bad_trace = _make_trace(task, calls, bad_reply)
+            acc = await task.cooling_time_accuracy(bad_trace)
+            gate = await task.conservation_gate_verdict(bad_trace)
+            rel = await task.relative_time_error(bad_trace)
+            assert acc == 0.0
+            assert gate == 0.0
+            assert rel == 1.0

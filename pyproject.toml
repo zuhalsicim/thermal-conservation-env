@@ -1,6 +1,6 @@
 [project]
 name = "thermal-conservation-env"
-version = "0.1.0"
+version = "1.0.0"
 description = "Physics-gated scientific RL environment for Prime Intellect verifiers v1."
 readme = "README.md"
 license = { text = "MIT" }
@@ -10,6 +10,11 @@ dependencies = [
     "pydantic>=2.8",
     "verifiers",
 ]
+
+[project.urls]
+Homepage = "https://zuhalsicimkaradavut.com"
+Repository = "https://github.com/zuhalsicim/thermal-conservation-env"
+Issues = "https://github.com/zuhalsicim/thermal-conservation-env/issues"
 
 [dependency-groups]
 dev = [
