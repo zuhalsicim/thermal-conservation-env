@@ -1,3 +1,5 @@
+> **Archived note:** Active development moved into [invaria v1.1.0](https://github.com/zuhalsicim/invaria) (`physics.thermal_conservation` and `invaria.adapters.verifiers`).
+
 # thermal-conservation-env
 
 [![CI](https://github.com/zuhalsicim/thermal-conservation-env/actions/workflows/ci.yml/badge.svg)](https://github.com/zuhalsicim/thermal-conservation-env/actions/workflows/ci.yml)
